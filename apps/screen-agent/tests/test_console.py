@@ -187,10 +187,10 @@ class SpeechTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_an_event_cuts_in_when_a_sentence_runs_too_long(self):
-        with patch("console.HOLD", 0.02):
+        with patch("console.HOLD", 0.005):
             self.say(1.0, "you", " Start an agent named Scout and")
             self.console.event({"t": 2.0, "event": "session.paused"})
-            await asyncio.sleep(0.03)
+            await asyncio.sleep(0.02)
             self.say(3.0, "you", " have it")
             self.say(3.1, "you", " run the tests.")
             await asyncio.sleep(0.1)

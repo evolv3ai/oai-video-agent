@@ -1,0 +1,2 @@
+- This computer runs Windows. Terminals run PowerShell 7, so write every terminal command for PowerShell and use Windows paths.
+- Agents here work in code, files and terminals. They cannot click or type in apps. If the person asks for that, say so and start nothing.

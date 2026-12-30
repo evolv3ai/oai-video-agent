@@ -24,7 +24,7 @@ def transcribe(source: Path, output: Path):
     if not text:
         raise SystemExit("No speech detected")
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(text + "\n")
+    output.write_text(text + "\n", encoding="utf-8")
     print(output, text)
 
 

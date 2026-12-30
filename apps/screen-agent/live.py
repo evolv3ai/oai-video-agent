@@ -15,6 +15,7 @@ from aiortc import (
 )
 from aiortc.mediastreams import MediaStreamError
 
+import host
 from agents import clip, load
 from console import Console
 from media import FPS, RATE, Screen, Voice
@@ -24,7 +25,14 @@ PROMPTS = Path(__file__).resolve().parents[2] / "prompt_engineering" / "live-age
 
 
 def prompt(name):
-    return (PROMPTS / f"{name}.md").read_text().strip()
+    """A prompt file. The files name a Mac, so another computer's name replaces it."""
+    text = (PROMPTS / f"{name}.md").read_text(encoding="utf-8").strip()
+    return text.replace("this Mac", host.NAME)
+
+
+def backend_prompt(mode):
+    text = prompt(f"backend-prompt-{mode}-mode")
+    return f"{text}\n{prompt('backend-windows')}" if host.WINDOWS else text
 
 
 # Example tool. GPT-Live cannot call tools itself. It delegates to the backend
@@ -113,7 +121,7 @@ def session_config(mode="herdr", standby=0):
             "responses": {
                 "model": "gpt-6.3-astra",
                 "reasoning": {"effort": "low"},
-                "instructions": prompt(f"backend-prompt-{mode}-mode"),
+                "instructions": backend_prompt(mode),
                 # save_note plus the agent tools of the mode (see agents.py).
                 "tools": [NOTE_TOOL, *load(mode).TOOLS],
                 # One call at a time, so each result can be followed by response.create.
@@ -202,7 +210,7 @@ class Live:
     def note(self, event, **fields):
         """Write an event to events.jsonl without printing it."""
         record = dict(t=round(time.monotonic() - self.start, 3), event=event, **fields)
-        with (self.folder / "events.jsonl").open("a") as f:
+        with (self.folder / "events.jsonl").open("a", encoding="utf-8") as f:
             f.write(json.dumps(record) + "\n")
         return record
 
@@ -300,7 +308,7 @@ class Live:
 
     def save_note(self, text):
         stamp = round(time.monotonic() - self.start, 1)
-        with (self.folder / "notes.md").open("a") as f:
+        with (self.folder / "notes.md").open("a", encoding="utf-8") as f:
             print(f"- {stamp}s {text[:500]}", file=f)
         return {"saved": True, "file": "notes.md"}
 

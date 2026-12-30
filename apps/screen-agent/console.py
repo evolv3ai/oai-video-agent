@@ -44,6 +44,12 @@ def say(*parts, **options):
         pass
 
 
+def utf8():
+    """Windows gives piped output a code page that lacks characters this app prints."""
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="replace")
+
+
 def stamp(seconds):
     """Minutes and seconds since the session started."""
     tenths = round(seconds * 10)
@@ -223,7 +229,16 @@ class Console:
             return
         if sentence["timer"]:
             sentence["timer"].cancel()
-        sentence["timer"] = get_running_loop().call_later(QUIET, self.end, who)
+        sentence["timer"] = get_running_loop().call_later(QUIET, self.quiet)
+
+    def quiet(self):
+        """End every sentence whose speaker went quiet, the oldest first. The Windows clock
+        moves in steps of 16 ms, so two sentences can run out at the same moment."""
+        loop = get_running_loop()
+        now = loop.time() + time.get_clock_info("monotonic").resolution
+        over = [who for who, s in self.speech.items() if s["timer"].when() <= now]
+        for who in sorted(over, key=lambda who: self.speech[who]["start"]):
+            self.end(who)
 
     def end(self, who, cut=False):
         """Print what a speaker has said so far, then the event lines that waited for it."""

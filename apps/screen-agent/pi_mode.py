@@ -9,15 +9,15 @@ import asyncio
 import json
 import os
 import shutil
-import signal
 import time
 from collections import deque
 from pathlib import Path
 
+import host
 from agents import (
     LIMIT,
     OPERATOR_PROMPT,
-    STEER_SKILL,
+    SKILLS,
     clip,
     limit_reached,
     slug,
@@ -37,7 +37,7 @@ async def check():
 def pi_command(name, sessions):
     """Command line for one agent. The model defaults to pi's own setting."""
     command = [
-        "pi",
+        host.program("pi"),
         "--mode",
         "rpc",
         "--name",
@@ -49,8 +49,7 @@ def pi_command(name, sessions):
         os.environ.get("PI_AGENT_THINKING", "low"),
         "--append-system-prompt",
         str(OPERATOR_PROMPT),
-        "--skill",
-        str(STEER_SKILL),
+        *SKILLS,
     ]
     if model := os.environ.get("PI_AGENT_MODEL"):
         command += ["--model", model]
@@ -62,8 +61,8 @@ _AGENT = {"type": "string", "description": "The agent's name as the tools return
 TOOLS = [
     tool(
         "create_agent",
-        "Start a pi agent to do work on this Mac, in an app or in code. It runs in "
-        "the background and can operate the screen. Returns right away.",
+        f"Start a pi agent that can {host.WORK}. It runs in the background. "
+        "Returns right away.",
         {
             "name": {
                 "type": "string",
@@ -209,7 +208,7 @@ class Agents:
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
-            start_new_session=True,
+            **host.APART,
         )
         self.agents[key] = agent
         agent.tasks = [
@@ -352,7 +351,7 @@ class Agents:
             agent.stderr.append(line.decode(errors="replace").strip())
 
     def record(self, agent, entry):
-        with agent.log.open("a") as f:
+        with agent.log.open("a", encoding="utf-8") as f:
             print(
                 json.dumps({"t": round(time.monotonic() - agent.started, 2), **entry}),
                 file=f,
@@ -438,8 +437,8 @@ class Agents:
             proc.stdin.close()
             for stop in (
                 None,
-                proc.terminate,
-                lambda: os.killpg(proc.pid, signal.SIGKILL),
+                None if host.WINDOWS else proc.terminate,
+                lambda: host.kill(proc),
             ):
                 if stop:
                     try:

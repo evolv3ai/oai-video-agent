@@ -4,25 +4,19 @@ import io
 import os
 import shutil
 import subprocess
-import sys
 import time
 from contextlib import ExitStack, closing
 from pathlib import Path
 
 from PIL import Image, ImageChops
 
+import host
 from agents import MODES, load
-from console import tell
+from console import tell, utf8
+from host import calculator
 from live import Live
 from media import FPS, RATE, SAMPLES, Feed, capture
 from problem import Problem
-
-HELPER = ".data/calculator"
-
-
-def calculator(*args):
-    return subprocess.check_output([HELPER, *args], text=True, timeout=5).strip()
-
 
 PROMPTS = {
     "/explain": "Explain what is on screen, what the person is doing, and what visible details support your explanation. Separate anything uncertain.",
@@ -34,10 +28,12 @@ PROMPTS = {
 def select_window(target):
     if target == "display":
         return None
-    if target == "calculator":
+    if target == "calculator" and not host.WINDOWS:
         return calculator("window")
     if target.isascii() and target.isdecimal() and int(target) > 0:
-        return calculator("select", target)
+        return host.select_window(target)
+    if host.WINDOWS:
+        raise ValueError("Choose display or a window ID from just agent windows.")
     raise ValueError("Choose display, calculator, or a window ID from the capture Mac.")
 
 
@@ -49,6 +45,8 @@ def unchanged(a, b):
 
 
 async def demo(problem):
+    if host.WINDOWS:
+        raise RuntimeError("The Calculator demo needs macOS.")
     for prompt in ("open", "solve", "result"):
         if not Path(f".data/prompts/{prompt}.mp3").is_file():
             raise SystemExit(
@@ -100,19 +98,6 @@ async def exercise(session, problem, press, grab):
 LIVE_MINUTES = 120  # default and longest live session: two hours
 
 
-def terminal_input():
-    """Where typed questions are read from.
-
-    The event loop makes the file it reads non-blocking. In a terminal, stdin
-    and stdout are one open file, so reading stdin itself would make stdout
-    non-blocking too, and a long print would fail with BlockingIOError. Reading
-    the terminal through its own open file leaves stdout alone.
-    """
-    if sys.stdin.isatty():
-        return open(os.ttyname(sys.stdin.fileno()), "rb", buffering=0)
-    return sys.stdin
-
-
 STANDBY = 30  # quiet seconds before a live session goes to standby
 
 
@@ -141,10 +126,7 @@ async def watch(target, voice=False, minutes=5, mode="herdr", standby=0, fps=FPS
     window = select_window(target)
     # Check the agent mode before the paid session starts.
     tell(await load(mode).check(), "setup")
-    reader = asyncio.StreamReader()
-    pipe, _ = await asyncio.get_running_loop().connect_read_pipe(
-        lambda: asyncio.StreamReaderProtocol(reader), terminal_input()
-    )
+    reader, stop_reading = await host.typed()
     devices = ExitStack()
     speaker = None
     if voice:
@@ -197,13 +179,8 @@ async def watch(target, voice=False, minutes=5, mode="herdr", standby=0, fps=FPS
                 show("Keep each question under 501 characters.")
                 continue
             turn += 1
-            audio = session.folder / f"question-{turn}.aiff"
-            await asyncio.to_thread(
-                subprocess.run,
-                ["say", "-o", str(audio), "--", text],
-                check=True,
-                timeout=10,
-            )
+            audio = session.folder / f"question-{turn}{host.SPEECH}"
+            await asyncio.to_thread(host.say, text, audio)
             await session.ask(f"question-{turn}", audio)
             show("Next question or /quit")
 
@@ -220,7 +197,7 @@ async def watch(target, voice=False, minutes=5, mode="herdr", standby=0, fps=FPS
         tell(f"{minutes}-minute limit reached.")
     finally:
         devices.close()
-        pipe.close()
+        stop_reading()
 
 
 RUNS = Path(".data/runs")  # one folder per session
@@ -234,7 +211,8 @@ def running(runs=RUNS, fresh=15):
         log.parent.name
         for log in Path(runs).glob("*/events.jsonl")
         if now - log.stat().st_mtime < fresh
-        and '"event": "stopped"' not in log.read_text().rstrip().rpartition("\n")[2]
+        and '"event": "stopped"'
+        not in log.read_text(encoding="utf-8").rstrip().rpartition("\n")[2]
     )
 
 
@@ -340,16 +318,17 @@ def options():
 
 
 if __name__ == "__main__":
+    utf8()
     os.umask(0o077)
     parser = options()
     args = parser.parse_args()
-    if args.mode != "reset":
-        calculator()
     try:
+        if args.mode not in ("reset", "demo"):
+            host.check()
         if args.mode == "reset":
             asyncio.run(reset(args.force))
         elif args.mode == "windows":
-            print(calculator("windows"))
+            print(host.windows())
         elif args.mode == "demo":
             asyncio.run(demo(Problem.parse(args.expression)))
         elif args.mode in ("watch", "live"):

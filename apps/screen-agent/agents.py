@@ -14,10 +14,18 @@ import importlib
 import re
 from pathlib import Path
 
+import host
+
 ROOT = Path(__file__).resolve().parents[2]
-OPERATOR_PROMPT = ROOT / "prompt_engineering" / "pi-operator" / "system-prompt.md"
-# Lets a pi agent click and type in apps. The CLI it drives is in apps/steer.
+OPERATOR_PROMPT = (
+    ROOT
+    / "prompt_engineering"
+    / "pi-operator"
+    / ("system-prompt-windows.md" if host.WINDOWS else "system-prompt.md")
+)
+# Lets a pi agent click and type in apps. The CLI it drives is in apps/steer, for macOS only.
 STEER_SKILL = ROOT / ".claude" / "skills" / "steer"
+SKILLS = [] if host.WINDOWS else ["--skill", str(STEER_SKILL)]
 MODES = ("herdr", "pi")
 LIMIT = 8  # agents started by voice and alive at once
 FREE = ("idle", "done", "interrupted", "failed")  # statuses that can take new work

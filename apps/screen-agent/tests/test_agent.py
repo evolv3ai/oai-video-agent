@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, patch
 
 from PIL import Image
 
+import host
 from agent import unchanged
 from media import BLOCK, Voice
 from problem import Problem
@@ -181,7 +182,9 @@ class ResetTests(unittest.IsolatedAsyncioTestCase):
 
     def left(self):
         return sorted(
-            str(p.relative_to(self.runs)) for p in self.runs.rglob("*") if p.is_file()
+            p.relative_to(self.runs).as_posix()
+            for p in self.runs.rglob("*")
+            if p.is_file()
         )
 
     async def test_reset_frees_the_names_and_clears_scratch_work(self):
@@ -271,6 +274,7 @@ class LimitTests(unittest.TestCase):
 
 
 class TerminalTests(unittest.TestCase):
+    @unittest.skipIf(host.WINDOWS, "Windows reads typed input in a thread")
     def test_reading_typed_input_leaves_stdout_blocking(self):
         """In a terminal, stdin and stdout are one open file. Reading stdin through the event
         loop made stdout non-blocking, and a long print then failed with BlockingIOError."""
@@ -281,12 +285,12 @@ class TerminalTests(unittest.TestCase):
 
         code = """
 import asyncio, os, sys
-import agent
+import host
 
 async def main():
     loop = asyncio.get_running_loop()
     make = lambda: asyncio.StreamReaderProtocol(asyncio.StreamReader())
-    await loop.connect_read_pipe(make, agent.terminal_input())
+    await loop.connect_read_pipe(make, host.terminal_input())
     fixed = os.get_blocking(sys.stdout.fileno())
     await loop.connect_read_pipe(make, sys.stdin)  # the old way, as a control
     print(fixed, os.get_blocking(sys.stdout.fileno()), file=sys.stderr)
@@ -311,8 +315,6 @@ asyncio.run(main())
         self.assertEqual(done.stderr.split()[-2:], ["True", "False"], done.stderr)
 
     def test_piped_input_is_read_from_stdin(self):
-        import agent
-
-        with patch("agent.sys.stdin") as stdin:
+        with patch("host.sys.stdin") as stdin:
             stdin.isatty.return_value = False
-            self.assertIs(agent.terminal_input(), stdin)
+            self.assertIs(host.terminal_input(), stdin)

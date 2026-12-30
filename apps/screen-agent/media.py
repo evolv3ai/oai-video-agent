@@ -12,6 +12,8 @@ import av
 from aiortc import AudioStreamTrack, VideoStreamTrack
 from PIL import Image
 
+import host
+
 RATE = 48000
 SAMPLES = RATE // 50
 BLOCK = SAMPLES * 2
@@ -94,14 +96,15 @@ def capture(window=None):
 
 class Feed:
     """The newest frame of the display or one window, from one long-running helper
-    (screen.swift). It runs next to a QuickTime recording. A helper that exits or goes
-    quiet is started again, and the last frame is used until it is back."""
+    (screen.swift, or screen_windows.py on Windows). It runs next to a QuickTime
+    recording. A helper that exits or goes quiet is started again, and the last frame is
+    used until it is back."""
 
     QUIET = 5  # seconds without a word from the helper before it is started again
     LOST = 15  # seconds without a word before the session fails
     FINAL = 2  # helper exit code: trying again will not help
 
-    def __init__(self, window=None, command=(".data/screen",)):
+    def __init__(self, window=None, command=host.SCREEN):
         self.command = [*command, *([str(window)] if window else [])]
         self.image = None
         self.error = ""
@@ -114,12 +117,11 @@ class Feed:
         self.restarts += 1
         self.started = time.monotonic()
         try:
-            # Its own session, so Control-C reaches this app and not the helper.
             self.helper = subprocess.Popen(
                 self.command,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
-                start_new_session=True,
+                **host.APART,
             )
         except FileNotFoundError:
             raise RuntimeError("Screen helper missing. Run just install.") from None

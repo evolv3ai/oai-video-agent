@@ -1,12 +1,15 @@
 set working-directory := "../../apps/screen-agent"
 set positional-arguments
+# Windows has no sh of its own. This is the one Git for Windows installs.
+set windows-shell := ['C:\Program Files\Git\bin\sh.exe', '-cu']
 
-# List commands for this Mac
+# List commands for this computer
 [default]
 default:
     @just --list agent
 
 # Build the macOS Calculator and screen stream helpers
+[macos]
 build:
     mkdir -p .data
     swiftc calculator.swift -o .data/calculator

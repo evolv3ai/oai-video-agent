@@ -106,8 +106,10 @@ class RunFolderTests(unittest.TestCase):
         source = FIXTURES / "herdr-voice-agent.jsonl"
         target = self.root / "replay" / LOG
         replay(source, target, 2000, name="herdr-voice-agent")
-        lines = [json.loads(x) for x in target.read_text().splitlines()]
-        original = [json.loads(x) for x in source.read_text().splitlines()]
+        lines = [json.loads(x) for x in target.read_text(encoding="utf-8").splitlines()]
+        original = [
+            json.loads(x) for x in source.read_text(encoding="utf-8").splitlines()
+        ]
         self.assertEqual(
             lines[0]["replay"], {"speed": 2000, "source": "herdr-voice-agent"}
         )
@@ -115,7 +117,8 @@ class RunFolderTests(unittest.TestCase):
         self.assertEqual(lines[0]["backend_model"], "gpt-6.3-astra")
         self.assertEqual(lines[1:], original[1:])
         self.assertEqual(
-            source.read_text(), "".join(json.dumps(e) + "\n" for e in original)
+            source.read_text(encoding="utf-8"),
+            "".join(json.dumps(e) + "\n" for e in original),
         )
 
     def test_replay_of_an_old_run_states_the_assumed_model(self):
@@ -163,7 +166,7 @@ class HttpTests(unittest.TestCase):
             urllib.request.urlopen(self.url + "/server.py", timeout=5)
 
     def test_every_section_has_a_title_to_collapse_it_by(self):
-        page = (HERE.parent / "index.html").read_text()
+        page = (HERE.parent / "index.html").read_text(encoding="utf-8")
         sections = page.count("<section class=")
         self.assertGreaterEqual(sections, 10)
         self.assertEqual(sections, page.count("</h2>"))  # one title each
@@ -178,7 +181,7 @@ class HttpTests(unittest.TestCase):
         """An inline size on a section beats the collapse rule and leaves an empty box."""
         import re
 
-        page = (HERE.parent / "index.html").read_text()
+        page = (HERE.parent / "index.html").read_text(encoding="utf-8")
         self.assertEqual(re.findall(r"<section[^>]*style=", page), [])
         self.assertIn("section.panel.collapsed { flex: none; }", page)
         # The Tools section keeps its own key, apart from the older table of the same name.
@@ -187,7 +190,7 @@ class HttpTests(unittest.TestCase):
         )
 
     def test_tool_definitions_sit_in_code_blocks_under_a_title(self):
-        page = (HERE.parent / "index.html").read_text()
+        page = (HERE.parent / "index.html").read_text(encoding="utf-8")
         for needed in (
             '<div class="name"',
             '<div class="code">',
@@ -200,7 +203,7 @@ class HttpTests(unittest.TestCase):
         """Every font size the page sets, in its styles and in the timeline it draws."""
         import re
 
-        page = (HERE.parent / "index.html").read_text()
+        page = (HERE.parent / "index.html").read_text(encoding="utf-8")
         sizes = [int(n) for n in re.findall(r"font-size: (\d+)px", page)]
         sizes += [int(n) for n in re.findall(r"font: (?:\d+ )?(\d+)px", page)]
         self.assertGreater(len(sizes), 15)
@@ -209,7 +212,7 @@ class HttpTests(unittest.TestCase):
         self.assertGreaterEqual(int(title.group(1)), 19)  # section titles stand out
 
     def test_sections_have_gradients_and_a_chevron_tile_to_collapse_them(self):
-        page = (HERE.parent / "index.html").read_text()
+        page = (HERE.parent / "index.html").read_text(encoding="utf-8")
         self.assertIn("--panel: linear-gradient(", page)
         self.assertIn("background: var(--panel);", page)
         self.assertNotIn("\u25be", page)  # the small caret is gone
@@ -222,7 +225,7 @@ class HttpTests(unittest.TestCase):
         import base64
         import re
 
-        page = (HERE.parent / "index.html").read_text()
+        page = (HERE.parent / "index.html").read_text(encoding="utf-8")
         icon = (HERE.parent / "icon.svg").read_bytes()
         found = re.findall(r'(?:href|src)="data:image/svg\+xml;base64,([^"]+)"', page)
         self.assertEqual(len(found), 2)  # the tab icon and the mark left of the title
@@ -231,7 +234,7 @@ class HttpTests(unittest.TestCase):
         self.assertNotIn('"icon.svg"', page)
 
     def test_run_selector_labels_are_opaque_and_keep_run_values(self):
-        page = (HERE.parent / "index.html").read_text()
+        page = (HERE.parent / "index.html").read_text(encoding="utf-8")
         self.assertIn("function sessionLabel(id)", page)
         self.assertIn(
             '<option value="latest"${want === "latest" ? " selected" : ""}>Newest run${want === "latest" ? ": " + esc(sessionLabel(s.run)) : ""}</option>',
@@ -243,14 +246,14 @@ class HttpTests(unittest.TestCase):
         )
 
     def test_date_stamped_run_ids_are_masked_across_non_transcript_ui(self):
-        page = (HERE.parent / "index.html").read_text()
+        page = (HERE.parent / "index.html").read_text(encoding="utf-8")
         for needed in (
             "const maskRunIds =",
             "Replay of ${maskRunIds(s.replay.source)}",
             "const args = maskRunIds(t.arguments), result = maskRunIds(t.result);",
             'const text = e.kind === "person" || e.kind === "model" ? e.text : maskRunIds(e.text);',
             "const detail = maskRunIds(a.detail);",
-            'maskRunIds(se.error)',
+            "maskRunIds(se.error)",
         ):
             self.assertIn(needed, page)
 
@@ -303,6 +306,9 @@ if __name__ == "__main__":
 
 
 class RestartTests(unittest.TestCase):
+    @unittest.skipIf(
+        sys.platform == "win32", "Windows cannot replace a process in place"
+    )
     def test_server_restarts_itself_when_its_code_changes(self):
         """The folding runs inside the server, so an edit to it must not need a manual restart."""
         import shutil
@@ -350,11 +356,13 @@ class RestartTests(unittest.TestCase):
 
         self.assertEqual(page(), 200)
         # A half-saved edit must not restart it. A complete one must.
-        (app / "fold.py").write_text((app / "fold.py").read_text() + "\ndef broken(:\n")
+        (app / "fold.py").write_text(
+            (app / "fold.py").read_text(encoding="utf-8") + "\ndef broken(:\n"
+        )
         time.sleep(1.6)
         self.assertIsNone(proc.poll())
         (app / "fold.py").write_text(
-            (HERE.parent / "fold.py").read_text() + "\nEDITED = True\n"
+            (HERE.parent / "fold.py").read_text(encoding="utf-8") + "\nEDITED = True\n"
         )
         lines = []
         for _ in range(3):

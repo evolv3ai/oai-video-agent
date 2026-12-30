@@ -134,6 +134,8 @@ def replay(source, target, speed, backend_model=None, ready=None, name=None):
 
 class Dashboard(ThreadingHTTPServer):
     daemon_threads = True
+    # On Windows this option lets two servers share a port, so a busy port looks free.
+    allow_reuse_address = sys.platform != "win32"
 
     def __init__(self, address, roots, backend_model=None, pinned=None):
         super().__init__(address, Handler)
@@ -228,7 +230,7 @@ def code_compiles(folder=HERE):
     """False while an edit is half saved, so a restart never lands on broken code."""
     try:
         for name in CODE:
-            compile((folder / name).read_text(), name, "exec")
+            compile((folder / name).read_text(encoding="utf-8"), name, "exec")
     except (OSError, SyntaxError):
         return False
     return True
@@ -316,7 +318,9 @@ def main():
                 server.shutdown()
                 return
 
-    threading.Thread(target=watch_code, daemon=True).start()
+    # Windows cannot replace a running process, so there an edit needs a manual restart.
+    if sys.platform != "win32":
+        threading.Thread(target=watch_code, daemon=True).start()
     signal.signal(signal.SIGTERM, stop)  # so a plain kill also cleans up
     try:
         server.serve_forever()

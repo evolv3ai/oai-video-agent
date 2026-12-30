@@ -10,6 +10,8 @@ import asyncio
 import json
 from pathlib import Path
 
+import host
+
 KNOWN = {"pi", "claude", "codex"}  # kinds herdr can submit prompts to
 KEYS = {"enter", "esc", "tab", "up", "down", "backspace", "ctrl+c", "y", "n", "1"}
 FOOTER = "\n" + "─" * 40 + "\n" + "─" * 40 + "\n/work/dir\n$0.02 (openai) fake-model"
@@ -39,7 +41,18 @@ class FakeHerdr:
         self.open = set()  # requests in flight
 
     async def start(self):
-        self.server = await asyncio.start_unix_server(self.serve, self.path)
+        if host.WINDOWS:
+            loop = asyncio.get_running_loop()
+
+            def client():
+                reader = asyncio.StreamReader()
+                return asyncio.StreamReaderProtocol(reader, self.serve)
+
+            (self.server,) = await loop.start_serving_pipe(
+                client, host.pipe_name(self.path)
+            )
+        else:
+            self.server = await asyncio.start_unix_server(self.serve, self.path)
         return self
 
     async def stop(self):
@@ -49,7 +62,8 @@ class FakeHerdr:
         for task in list(self.open):
             task.cancel()
         self.server.close()
-        await self.server.wait_closed()
+        if not host.WINDOWS:  # a pipe server has nothing to wait for
+            await self.server.wait_closed()
 
     def sent(self, method):
         return [params for name, params in self.calls if name == method]
@@ -115,6 +129,7 @@ class FakeHerdr:
             "cwd": cwd,
             "text": "shell % ",
             "agent": None,
+            "label": None,
             "busy": None,
             "timer": None,
             "queue": [],
@@ -204,7 +219,7 @@ class FakeHerdr:
         if stop == "error":
             message["errorMessage"] = "model overloaded"
             message["content"] = []
-        with open(session, "a") as f:
+        with open(session, "a", encoding="utf-8") as f:
             print(json.dumps({"type": "message", "message": message}), file=f)
 
     # ---- turns ----
@@ -331,11 +346,17 @@ class FakeHerdr:
                     "pane_id": pane,
                     "workspace_id": self.panes[pane]["workspace_id"],
                     "tab_id": f"{self.panes[pane]['workspace_id']}:t1",
+                    "label": self.panes[pane]["label"],
+                    "cwd": self.panes[pane]["cwd"],
                 }
                 for pane in order
                 if space in (None, self.panes[pane]["workspace_id"])
             ]
         }
+
+    async def on_pane_rename(self, params):
+        self.pane(params["pane_id"])["label"] = params["label"]
+        return {"type": "ok"}
 
     async def on_layout_export(self, params):
         space = params["tab_id"].split(":")[0]

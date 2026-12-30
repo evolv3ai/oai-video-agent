@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import host
 from agents import LIMIT, OPERATOR_PROMPT, STEER_SKILL
 from pi_mode import NAMES, RETURNS, TOOLS, TYPES, Agents, check, pi_command
 
@@ -39,7 +40,10 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(agent.text, "Done: count files")
         self.assertEqual(self.updates, [("scout", "finished", "Done: count files")])
         self.assertTrue((agent.cwd).is_dir())
-        log = [json.loads(line) for line in agent.log.read_text().splitlines()]
+        log = [
+            json.loads(line)
+            for line in agent.log.read_text(encoding="utf-8").splitlines()
+        ]
         self.assertIn("tool", [entry["type"] for entry in log])
 
     async def test_list_and_view_report_the_session(self):
@@ -214,10 +218,11 @@ class DefinitionTests(unittest.TestCase):
 
     def test_pi_command_uses_rpc_mode_and_the_operator_prompt(self):
         command = pi_command("scout", Path("/tmp/sessions"))
-        self.assertEqual(command[:3], ["pi", "--mode", "rpc"])
+        self.assertEqual(Path(command[0]).stem, "pi")
+        self.assertEqual(command[1:3], ["--mode", "rpc"])
         self.assertIn(str(OPERATOR_PROMPT), command)
         self.assertTrue(OPERATOR_PROMPT.is_file())
-        self.assertEqual(command[command.index("--skill") + 1], str(STEER_SKILL))
+        self.assertEqual(str(STEER_SKILL) in command, not host.WINDOWS)
         self.assertTrue((STEER_SKILL / "SKILL.md").is_file())
         self.assertEqual(
             OPERATOR_PROMPT.parts[-3:-1], ("prompt_engineering", "pi-operator")

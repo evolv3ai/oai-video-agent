@@ -287,7 +287,9 @@ class DefinitionTests(unittest.TestCase):
     def test_sample_run_carries_every_tool_definition(self):
         events = [
             json.loads(line)
-            for line in (FIXTURES / "herdr-voice-agent.jsonl").read_text().splitlines()
+            for line in (FIXTURES / "herdr-voice-agent.jsonl")
+            .read_text(encoding="utf-8")
+            .splitlines()
         ]
         found = fold(events).snapshot()["modes"]["definitions"]
         names = [t["name"] for g in found["groups"] for t in g["tools"]]
@@ -308,7 +310,9 @@ class StandbyRunTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        lines = (FIXTURES / "standby-run.jsonl").read_text().splitlines()
+        lines = (
+            (FIXTURES / "standby-run.jsonl").read_text(encoding="utf-8").splitlines()
+        )
         cls.events = [json.loads(line) for line in lines]
 
     def upto(self, t):

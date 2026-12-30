@@ -64,12 +64,12 @@ class ProblemTests(unittest.TestCase):
         ]:
             self.assertFalse(Problem.parse("40+4").correct(bad))
 
-    @patch("agent.calculator", return_value="930")
+    @patch("agent.host.select_window", return_value="930")
     def test_window_selection(self, helper):
         self.assertIsNone(select_window("display"))
         helper.assert_not_called()
         self.assertEqual(select_window("930"), "930")
-        helper.assert_called_once_with("select", "930")
+        helper.assert_called_once_with("930")
 
     def test_bad_window_never_becomes_display(self):
         for bad in ["0", "all", "1; ls", "", "-3"]:

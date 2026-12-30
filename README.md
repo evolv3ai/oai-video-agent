@@ -42,6 +42,18 @@ just check                           # offline tests, no paid calls
 
 In macOS System Settings, Privacy & Security, grant the terminal app you use Screen Recording access for capture, Microphone for live and talk, and Accessibility for the automated demo and for agents that click and type. Restart the terminal if macOS asks. Use headphones: the app has no echo cancellation, so on open speakers the model hears its own voice.
 
+### Windows
+
+`live`, `watch`, `talk`, both agent modes, `windows`, `review` and the dashboard also run natively on Windows 11.
+
+**Prereqs:** [`uv`](https://docs.astral.sh/uv/), [`just`](https://just.systems), Git for Windows in `C:\Program Files\Git` (the recipes use its `sh`), PowerShell 7, and `herdr` and `pi` for agents. Create `.env` as above, then run `just install`, `herdr integration install pi` and `just check`. There are no Swift helpers to build and no permissions to grant, apart from microphone access for desktop apps.
+
+- **W1** `host.py` holds everything that differs between the systems. `screen_windows.py` captures the display or a window.
+- **W2** `display` is the primary monitor. A minimised window keeps its last frame.
+- **W3** herdr drops a reported agent once a Windows shell is back at its prompt. A terminal's name is therefore kept as its pane label, and a terminal counts as busy until its screen ends in a prompt character such as `>` or `❯`.
+- **W4** Agents work in code, files and terminals. `steer` is macOS only, so they cannot click or type in apps.
+- **W5** Not on Windows: the Calculator demo, and the dashboard's restart when its own code changes.
+
 ---
 
 ## Why this exists
@@ -344,6 +356,8 @@ oai-video-agent/
 │   │   ├── live.py                  # WebRTC session, events, recording, tool dispatch
 │   │   ├── console.py               # one aligned terminal line per event
 │   │   ├── media.py                 # audio and screen tracks
+│   │   ├── host.py                  # what differs between macOS and Windows
+│   │   ├── screen_windows.py        # screen capture and window list on Windows
 │   │   ├── agents.py                # shared helpers, mode loader, agent limit
 │   │   ├── herdr_mode.py            # herdr socket client and the seven agent tools (default)
 │   │   ├── pi_mode.py               # pi agents over RPC and the six agent tools

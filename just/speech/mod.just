@@ -1,4 +1,6 @@
 set positional-arguments
+# Windows has no sh of its own. This is the one Git for Windows installs.
+set windows-shell := ['C:\Program Files\Git\bin\sh.exe', '-cu']
 set working-directory := "../.."
 
 # List speech commands

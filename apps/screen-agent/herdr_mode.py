@@ -2,8 +2,8 @@
 
 herdr is a terminal multiplexer that tracks agent state. Every tool here is one
 or more requests on herdr's socket API (one JSON object per line over a Unix
-socket), so this app knows what herdr knows: every agent, its state, its screen
-and its session file.
+socket, or a named pipe on Windows), so this app knows what herdr knows: every
+agent, its state, its screen and its session file.
 
 Agents started by voice open in one herdr workspace named live-agents. They are
 visible in herdr and keep running when the live session ends.
@@ -17,10 +17,11 @@ import time
 from contextlib import suppress
 from pathlib import Path
 
+import host
 from agents import (
     LIMIT,
     OPERATOR_PROMPT,
-    STEER_SKILL,
+    SKILLS,
     clip,
     limit_reached,
     slug,
@@ -31,6 +32,11 @@ WORKSPACE = "live-agents"  # label of the workspace for voice-started agents
 SOURCE = "custom:live-agent"  # this app's identity when it reports terminal state
 KINDS = ("pi", "terminal")
 SETTLED = ["idle", "done", "blocked"]  # herdr states that end a turn
+# On macOS a plain terminal is a herdr agent for as long as this app reports a state for it.
+# On Windows herdr drops that agent, and its name, whenever the shell is at its prompt. There
+# the name is kept as the pane's label and the state is read from the pane.
+REPORTS = not host.WINDOWS
+PROMPT_ENDS = tuple(">❯➜»$%#")  # how a shell prompt that waits for a command ends
 WINDOW = (16, 9)  # assumed shape of the herdr window, for laying out panes
 
 
@@ -38,7 +44,7 @@ def socket_path():
     """The herdr session to drive. Inside a herdr pane this is that session."""
     if path := os.environ.get("HERDR_SOCKET_PATH"):
         return Path(path)
-    home = Path.home() / ".config" / "herdr"
+    home = host.herdr_home()
     if name := os.environ.get("HERDR_SESSION"):
         return home / "sessions" / name / "herdr.sock"
     return home / "herdr.sock"
@@ -58,9 +64,7 @@ class Herdr:
 
     async def call(self, method, params=None, timeout=10):
         try:
-            reader, writer = await asyncio.open_unix_connection(
-                self.path, limit=1 << 24
-            )
+            reader, writer = await host.connect(self.path, 1 << 24)
         except OSError as exc:
             raise HerdrError(
                 "not_running",
@@ -125,7 +129,9 @@ async def reset(herdr=None):
             continue
         key = {"workspace_id": space["workspace_id"]}
         panes = (await herdr.call("pane.list", key))["panes"]
-        closed = (closed or []) + [named.get(p["pane_id"], p["pane_id"]) for p in panes]
+        closed = (closed or []) + [
+            named.get(p["pane_id"]) or p.get("label") or p["pane_id"] for p in panes
+        ]
         await herdr.call("workspace.close", key)
     return closed
 
@@ -139,7 +145,7 @@ def pi_args(name, own=False):
     """Arguments for an interactive pi in a pane. The model is pi's own default. With the
     person's own command, thinking is theirs too unless PI_AGENT_THINKING is set."""
     args = ["--name", name, "--append-system-prompt", str(OPERATOR_PROMPT)]
-    args += ["--skill", str(STEER_SKILL)]
+    args += SKILLS
     thinking = os.environ.get("PI_AGENT_THINKING") or ("" if own else "low")
     if thinking:
         args += ["--thinking", thinking]
@@ -247,7 +253,7 @@ TOOLS = [
     tool(
         "create_agent",
         "Open a new pane in herdr and start work in it. Kind pi starts a pi coding "
-        "agent that can work in code and operate apps on this Mac. Kind terminal "
+        f"agent that can {host.WORK}. Kind terminal "
         "runs one shell command. Returns right away.",
         {
             "name": {
@@ -373,7 +379,40 @@ class Agents:
     async def fleet(self):
         agents = (await self.herdr.call("agent.list"))["agents"]
         spaces = (await self.herdr.call("workspace.list"))["workspaces"]
-        return agents, {w["workspace_id"]: w.get("label") for w in spaces}
+        labels = {w["workspace_id"]: w.get("label") for w in spaces}
+        if not REPORTS:
+            agents = agents + await self.terminals(agents, labels)
+        return agents, labels
+
+    async def terminals(self, agents, labels):
+        """Labelled panes without an agent, in the form herdr lists its agents."""
+        known = {agent["pane_id"] for agent in agents}
+        found = []
+        for space in [key for key, label in labels.items() if label == WORKSPACE]:
+            listed = await self.herdr.call("pane.list", {"workspace_id": space})
+            for pane in listed["panes"]:
+                if pane["pane_id"] in known or not pane.get("label"):
+                    continue
+                busy, _ = await self.foreground(pane["pane_id"])
+                status = "working" if busy else "idle"
+                found.append(
+                    pane
+                    | {
+                        "name": pane["label"],
+                        "agent": "terminal",
+                        "agent_status": status,
+                    }
+                )
+        return found
+
+    async def get(self, name):
+        """One agent or terminal by its exact name."""
+        if REPORTS:
+            return (await self.herdr.call("agent.get", {"target": name}))["agent"]
+        for agent in (await self.fleet())[0]:
+            if ident(agent) == name:
+                return agent
+        raise HerdrError("agent_not_found", f"{name} is not open in herdr.")
 
     def pick(self, name, agents):
         want = str(name or "").strip().lower()
@@ -418,9 +457,13 @@ class Agents:
         """Screen text for any agent, plus the session file when herdr knows it."""
         text = ""
         for source in ("recent_unwrapped", "visible"):
-            params = {"target": ident(agent), "source": source, "lines": 80}
+            params = {"source": source, "lines": 80}
+            if agent.get("agent") == "terminal":
+                method, params["pane_id"] = "pane.read", agent["pane_id"]
+            else:
+                method, params["target"] = "agent.read", ident(agent)
             try:
-                text = (await self.herdr.call("agent.read", params))["read"]["text"]
+                text = (await self.herdr.call(method, params))["read"]["text"]
             except HerdrError as exc:
                 # herdr refuses scrollback for a working full-screen agent.
                 if source == "visible" or exc.code in ("agent_not_found", "timeout"):
@@ -446,7 +489,16 @@ class Agents:
         ]
         busy = process["foreground_process_group_id"] != process["shell_pid"]
         commands = [p.get("cmdline") for p in process.get("foreground_processes", [])]
+        if not REPORTS and not busy:
+            # PowerShell runs its own commands, such as Start-Sleep, without a process.
+            busy = not await self.at_prompt(pane)
         return busy, clip(" | ".join(c for c in commands if c), 200)
+
+    async def at_prompt(self, pane):
+        read = await self.herdr.call(
+            "pane.read", {"pane_id": pane, "source": "visible"}
+        )
+        return read["read"]["text"].rstrip().endswith(PROMPT_ENDS)
 
     # ---- tools ----
 
@@ -494,12 +546,17 @@ class Agents:
                     agent = await self.launch(pane, key)
                 await self.herdr.call("agent.prompt", {"target": key, "text": task})
             else:
-                # Reporting state makes a plain terminal a named herdr agent.
-                await self.report(pane, "idle")
-                renamed = await self.herdr.call(
-                    "agent.rename", {"target": pane, "name": key}
-                )
-                agent = renamed["agent"]
+                if REPORTS:
+                    # Reporting state makes a plain terminal a named herdr agent.
+                    await self.report(pane, "idle")
+                    renamed = await self.herdr.call(
+                        "agent.rename", {"target": pane, "name": key}
+                    )
+                    agent = renamed["agent"]
+                else:
+                    label = {"pane_id": pane, "label": key}
+                    await self.herdr.call("pane.rename", label)
+                    agent = {}
                 await self.shell_ready(pane)
                 await self.type_command(pane, task)
         except Exception:
@@ -567,7 +624,7 @@ class Agents:
                 await self.herdr.call("agent.wait", wait, 8)
         if run := self.runs.get(target):
             run.finished = time.monotonic()
-        fresh = (await self.herdr.call("agent.get", {"target": target}))["agent"]
+        fresh = await self.get(target)
         result = self.summary(fresh, labels) | {"interrupted": True, "pressed": keys}
         if was not in ("working", "blocked"):
             # herdr can lag behind an agent, so the key is pressed either way.
@@ -678,7 +735,7 @@ class Agents:
         """Start pi with the person's own command by typing it into the pane's shell. herdr
         finds the agent by itself, and it is named once it is up."""
         await self.shell_ready(pane)
-        line = shlex.join([*shlex.split(PI_COMMAND), *pi_args(name, own=True)])
+        line = f"{PI_COMMAND} {shlex.join(pi_args(name, own=True))}"
         await self.herdr.call(
             "pane.send_input", {"pane_id": pane, "text": line, "keys": ["enter"]}
         )
@@ -721,9 +778,14 @@ class Agents:
                 )
             await asyncio.sleep(0.25)
 
-    async def shell_ready(self, pane, seconds=5):
+    async def shell_ready(self, pane, seconds=5 if REPORTS else 15):
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
+            if not REPORTS:
+                if await self.at_prompt(pane):
+                    return
+                await asyncio.sleep(0.2)
+                continue
             read = await self.herdr.call(
                 "pane.read", {"pane_id": pane, "source": "visible"}
             )
@@ -752,6 +814,8 @@ class Agents:
         await self.report(pane, "working", clip(text, 120))
 
     async def report(self, pane, state, message=None):
+        if not REPORTS:
+            return
         params = {
             "pane_id": pane,
             "source": SOURCE,
@@ -832,7 +896,7 @@ class Agents:
     async def command_end(self, run):
         started, seen = time.monotonic(), False
         while True:
-            agent = (await self.herdr.call("agent.get", {"target": run.name}))["agent"]
+            agent = await self.get(run.name)
             busy, _ = await self.foreground(agent["pane_id"])
             seen = seen or busy
             # A command that ends at once may never be seen in the foreground.

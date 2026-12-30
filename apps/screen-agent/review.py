@@ -5,6 +5,8 @@ import json
 import re
 from pathlib import Path
 
+from console import utf8
+
 
 def review(events):
     turns = []
@@ -43,9 +45,10 @@ def review(events):
 
 
 if __name__ == "__main__":
+    utf8()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--local", action="store_true", help="Read sessions recorded on this Mac"
+        "--local", action="store_true", help="Read sessions recorded on this computer"
     )
     parser.add_argument("run", nargs="?", default="latest")
     args = parser.parse_args()
@@ -68,5 +71,5 @@ if __name__ == "__main__":
     if not log.exists():
         raise SystemExit(missing)
     print(log)
-    with log.open() as f:
+    with log.open(encoding="utf-8") as f:
         print(review(json.loads(line) for line in f))

@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from fake_herdr import Fail, FakeHerdr
 
+import host
 from agents import LIMIT, OPERATOR_PROMPT, STEER_SKILL, load
 from herdr_mode import (
     NAMES,
@@ -31,7 +32,7 @@ from herdr_mode import (
 class HerdrCase(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         # A short folder name keeps the socket path inside the macOS limit.
-        temp = tempfile.TemporaryDirectory(dir="/tmp")
+        temp = tempfile.TemporaryDirectory(dir=None if host.WINDOWS else "/tmp")
         self.addCleanup(temp.cleanup)
         self.fake = await FakeHerdr(temp.name).start()
         self.addAsyncCleanup(self.fake.stop)
@@ -68,7 +69,7 @@ class AgentTests(HerdrCase):
         start = self.fake.sent("agent.start")[0]
         self.assertEqual((start["name"], start["kind"]), ("scout", "pi"))
         self.assertIn(str(OPERATOR_PROMPT), start["args"])
-        self.assertIn(str(STEER_SKILL), start["args"])
+        self.assertEqual(str(STEER_SKILL) in start["args"], not host.WINDOWS)
         self.assertEqual(self.fake.sent("agent.prompt")[0]["text"], "count files")
         self.assertEqual(
             await self.announced(), ("scout", "finished", "Done: count files")
@@ -180,6 +181,7 @@ class AgentTests(HerdrCase):
         self.assertEqual(sources, ["recent_unwrapped", "visible"])
 
     async def test_steer_joins_a_working_run(self):
+        self.fake.turn_seconds = 2  # still working when the message arrives
         await self.agents.create("scout", "count files")
         sent = await self.agents.steer("scout", "also list folders")
         self.assertEqual(sent["delivery"], "queued for its current run")
@@ -432,11 +434,20 @@ class AgentTests(HerdrCase):
 
 
 class TerminalTests(HerdrCase):
+    reports = True
+
+    def setUp(self):
+        self.enterContext(patch("herdr_mode.REPORTS", self.reports))
+
     async def test_terminal_runs_a_command_and_announces_the_output(self):
         made = await self.agents.create("tests", "just check", "terminal")
         self.assertEqual((made["kind"], made["status"]), ("terminal", "working"))
-        report = self.fake.sent("pane.report_agent")[0]
-        self.assertEqual((report["agent"], report["state"]), ("terminal", "idle"))
+        if self.reports:
+            report = self.fake.sent("pane.report_agent")[0]
+            self.assertEqual((report["agent"], report["state"]), ("terminal", "idle"))
+        else:
+            self.assertEqual(self.fake.sent("pane.report_agent"), [])
+            self.assertEqual(self.fake.sent("pane.rename")[0]["label"], "tests")
         typed = self.fake.sent("pane.send_input")[0]
         self.assertEqual((typed["text"], typed["keys"]), ("just check", ["enter"]))
         self.assertEqual(self.fake.sent("agent.start"), [])
@@ -459,6 +470,37 @@ class TerminalTests(HerdrCase):
         self.assertIn("out: echo again", (await self.announced())[2])
         gone = await self.agents.delete("server")
         self.assertTrue(gone["deleted"])
+
+
+class LabelledTerminalTests(TerminalTests):
+    """Windows, where herdr keeps no agent for a plain shell."""
+
+    reports = False
+
+    async def test_a_command_the_shell_runs_itself_is_busy_until_the_prompt(self):
+        await self.agents.create("nap", "slow nap", "terminal")
+        pane = next(iter(self.fake.panes.values()))
+        pane["busy"] = None  # no process of its own
+        self.assertEqual(await self.status("nap"), "working")
+        pane["text"] += "PS C:\\work> "
+        self.assertEqual(await self.status("nap"), "idle")
+        self.assertEqual((await self.announced())[:2], ("nap", "finished"))
+
+    async def test_names_outlive_the_session_and_reset_frees_them(self):
+        await self.agents.create("tests", "just check", "terminal")
+        later = Agents(self.fake.folder / "later", None, Herdr(self.fake.path))
+        made = await later.create("tests", "again", "terminal")
+        await later.close()
+        self.assertEqual(made["agent"], "tests-2")
+        self.assertEqual(await reset(Herdr(self.fake.path)), ["tests", "tests-2"])
+
+    async def test_a_terminal_closed_by_hand_is_announced(self):
+        await self.agents.create("server", "slow server", "terminal")
+        pane = next(iter(self.fake.panes))
+        await self.fake.on_pane_close({"pane_id": pane})
+        self.assertEqual(
+            await self.announced(), ("server", "failed", "Its pane was closed.")
+        )
 
 
 class SetupTests(HerdrCase):
@@ -526,12 +568,15 @@ class DefinitionTests(unittest.TestCase):
             load("tmux")
 
     def test_socket_follows_the_herdr_environment(self):
-        home = Path.home() / ".config" / "herdr"
-        with patch.dict(os.environ, {}, clear=True):
+        home = host.herdr_home()
+        keep = {k: v for k, v in os.environ.items() if not k.startswith("HERDR_")}
+        with patch.dict(os.environ, keep, clear=True):
             self.assertEqual(socket_path(), home / "herdr.sock")
-        with patch.dict(os.environ, {"HERDR_SESSION": "demo"}, clear=True):
+        with patch.dict(os.environ, keep | {"HERDR_SESSION": "demo"}, clear=True):
             self.assertEqual(socket_path(), home / "sessions/demo/herdr.sock")
-        with patch.dict(os.environ, {"HERDR_SOCKET_PATH": "/tmp/x.sock"}, clear=True):
+        with patch.dict(
+            os.environ, keep | {"HERDR_SOCKET_PATH": "/tmp/x.sock"}, clear=True
+        ):
             self.assertEqual(socket_path(), Path("/tmp/x.sock"))
 
     def test_screen_tail_drops_rules_blank_lines_and_the_footer(self):
@@ -559,9 +604,9 @@ class DefinitionTests(unittest.TestCase):
         )
 
     def test_pi_session_reader_skips_bad_lines(self):
-        with tempfile.NamedTemporaryFile("w", suffix=".jsonl") as f:
-            f.write('not json\n{"type": "session"}\n')
-            f.flush()
-            info = read_pi_session(f.name)
+        with tempfile.TemporaryDirectory() as folder:
+            session = Path(folder) / "session.jsonl"
+            session.write_text('not json\n{"type": "session"}\n', encoding="utf-8")
+            info = read_pi_session(session)
         self.assertEqual((info["last_message"], info["tool_calls"]), (None, 0))
         self.assertEqual((info["cost_usd"], info["error"]), (0.0, None))
