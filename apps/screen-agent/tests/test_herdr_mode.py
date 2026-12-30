@@ -9,7 +9,7 @@ from unittest.mock import patch
 from fake_herdr import Fail, FakeHerdr
 
 import host
-from agents import LIMIT, OPERATOR_PROMPT, STEER_SKILL, load
+from agents import LIMIT, OPERATOR_PROMPT, SKILL, load
 from herdr_mode import (
     NAMES,
     RETURNS,
@@ -69,7 +69,7 @@ class AgentTests(HerdrCase):
         start = self.fake.sent("agent.start")[0]
         self.assertEqual((start["name"], start["kind"]), ("scout", "pi"))
         self.assertIn(str(OPERATOR_PROMPT), start["args"])
-        self.assertEqual(str(STEER_SKILL) in start["args"], not host.WINDOWS)
+        self.assertIn(str(SKILL), start["args"])
         self.assertEqual(self.fake.sent("agent.prompt")[0]["text"], "count files")
         self.assertEqual(
             await self.announced(), ("scout", "finished", "Done: count files")

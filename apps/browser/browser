@@ -1,0 +1,36 @@
+#!/bin/bash
+# The web browser of voice-started agents: chrome-devtools-axi with its own session and Chrome
+# profile, so other tools that use chrome-devtools-axi on this computer cannot get in the way.
+#
+#     browser <chrome-devtools-axi command> ...   # the agents' own Chrome, in a visible window
+#     browser --mine <command> ...                # the person's running Chrome, if they allow it
+#     browser --sign-in [url]                     # the agents' Chrome without automation
+set -euo pipefail
+profile="${LOCALAPPDATA:-$HOME/.local/share}/oai-video-agent/chrome"
+unset "${!CHROME_DEVTOOLS_AXI_@}"
+export CHROME_DEVTOOLS_AXI_IDLE_TIMEOUT_MS=1800000
+export MSYS_NO_PATHCONV=1 # Git Bash would turn an argument such as /tasks into a Windows path
+
+if [[ "${1:-}" == --sign-in ]]; then
+    # Some sites, such as Google, refuse a sign-in while a browser is automated.
+    CHROME_DEVTOOLS_AXI_SESSION=oai-video-agent chrome-devtools-axi stop >/dev/null 2>&1 || true
+    chrome="${PROGRAMFILES:-}\\Google\\Chrome\\Application\\chrome.exe"
+    [[ -f "$chrome" ]] || { echo "Chrome was not found at $chrome" >&2; exit 1; }
+    "$chrome" --user-data-dir="$profile" --no-first-run "${2:-about:blank}" >/dev/null 2>&1 &
+    disown
+    echo "Sign in to the sites agents may use, then close that Chrome window."
+    exit
+fi
+if [[ "${1:-}" == --mine ]]; then
+    shift
+    export CHROME_DEVTOOLS_AXI_SESSION=oai-video-agent-mine CHROME_DEVTOOLS_AXI_AUTO_CONNECT=1
+    if [[ -n "${LOCALAPPDATA:-}" && ! -f "$LOCALAPPDATA/Google/Chrome/User Data/DevToolsActivePort" ]]; then
+        echo "error: The person's Chrome does not allow this. They can turn it on at" \
+            "chrome://inspect/#remote-debugging. Do not change it for them." >&2
+        exit 1
+    fi
+else
+    export CHROME_DEVTOOLS_AXI_SESSION=oai-video-agent CHROME_DEVTOOLS_AXI_HEADED=1
+    export CHROME_DEVTOOLS_AXI_USER_DATA_DIR="$profile"
+fi
+exec chrome-devtools-axi "$@"

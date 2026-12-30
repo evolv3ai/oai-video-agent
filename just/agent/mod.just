@@ -51,6 +51,10 @@ explain target="calculator":
 review run="latest":
     uv run --locked python review.py --local "$1"
 
+# Open the Chrome that agents use, to sign in to sites for them (Windows)
+browser url="about:blank":
+    ../browser/browser --sign-in "$1"
+
 # List connected monitors, such as display2, to pass to live, watch or explain (Windows)
 monitors:
     uv run --locked python agent.py monitors

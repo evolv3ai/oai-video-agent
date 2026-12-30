@@ -51,7 +51,8 @@ In macOS System Settings, Privacy & Security, grant the terminal app you use Scr
 - **W1** `host.py` holds everything that differs between the systems. `screen_windows.py` captures the display or a window.
 - **W2** `display` is the primary monitor. For another one, run `just agent monitors` and pass its name: `just agent live display2 20`. The names are Windows device names, which can differ from the numbers in Settings. A minimised window keeps its last frame.
 - **W3** herdr drops a reported agent once a Windows shell is back at its prompt. A terminal's name is therefore kept as its pane label, and a terminal counts as busy until its screen ends in a prompt character such as `>` or `❯`.
-- **W4** Agents work in code, files and terminals. `steer` is macOS only, so they cannot click or type in apps.
+- **W4** Agents work in code, files, terminals and web pages. `steer` is macOS only, so they cannot click or type in other apps.
+- **W6** Agents browse with [`chrome-devtools-axi`](https://www.npmjs.com/package/chrome-devtools-axi) (`npm install -g chrome-devtools-axi`) through `apps/browser/browser`. It opens a visible Chrome with its own profile, shared by all agents. `just agent browser https://example.com` opens that Chrome so you can sign in to sites for them. Agents can also use your own running Chrome when you ask for it, after you turn on `chrome://inspect/#remote-debugging`. That gives them every site you are signed in to, and Chrome asks you to allow each connection.
 - **W5** Not on Windows: the Calculator demo, and the dashboard's restart when its own code changes.
 
 ---

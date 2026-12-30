@@ -23,9 +23,10 @@ OPERATOR_PROMPT = (
     / "pi-operator"
     / ("system-prompt-windows.md" if host.WINDOWS else "system-prompt.md")
 )
-# Lets a pi agent click and type in apps. The CLI it drives is in apps/steer, for macOS only.
-STEER_SKILL = ROOT / ".claude" / "skills" / "steer"
-SKILLS = [] if host.WINDOWS else ["--skill", str(STEER_SKILL)]
+# What a pi agent can operate besides code, files and terminals: apps on macOS with the CLI in
+# apps/steer, web pages on Windows with the one in apps/browser.
+SKILL = ROOT / ".claude" / "skills" / ("browser" if host.WINDOWS else "steer")
+SKILLS = ["--skill", str(SKILL)]
 MODES = ("herdr", "pi")
 LIMIT = 8  # agents started by voice and alive at once
 FREE = ("idle", "done", "interrupted", "failed")  # statuses that can take new work

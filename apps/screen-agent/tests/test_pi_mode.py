@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import host
-from agents import LIMIT, OPERATOR_PROMPT, STEER_SKILL
+from agents import LIMIT, OPERATOR_PROMPT, SKILL
 from pi_mode import NAMES, RETURNS, TOOLS, TYPES, Agents, check, pi_command
 
 FAKE = [sys.executable, str(Path(__file__).with_name("fake_pi.py"))]
@@ -222,8 +222,9 @@ class DefinitionTests(unittest.TestCase):
         self.assertEqual(command[1:3], ["--mode", "rpc"])
         self.assertIn(str(OPERATOR_PROMPT), command)
         self.assertTrue(OPERATOR_PROMPT.is_file())
-        self.assertEqual(str(STEER_SKILL) in command, not host.WINDOWS)
-        self.assertTrue((STEER_SKILL / "SKILL.md").is_file())
+        self.assertIn(str(SKILL), command)
+        self.assertEqual(SKILL.name, "browser" if host.WINDOWS else "steer")
+        self.assertTrue((SKILL / "SKILL.md").is_file())
         self.assertEqual(
             OPERATOR_PROMPT.parts[-3:-1], ("prompt_engineering", "pi-operator")
         )

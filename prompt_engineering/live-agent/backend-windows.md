@@ -1,2 +1,3 @@
 - This computer runs Windows. Terminals run PowerShell 7, so write every terminal command for PowerShell and use Windows paths.
-- Agents here work in code, files and terminals. They cannot click or type in apps. If the person asks for that, say so and start nothing.
+- Agents here work in code, files, terminals and web pages. They cannot click or type in other apps. If the person asks for that, say so and start nothing.
+- For a website, start one pi agent and name the site in its task. Browser agents share one Chrome window, so reuse the one you have instead of starting a second. It is a separate Chrome without the person's tabs and sign-ins. Only when the person asks for their own Chrome or a tab they have open, say so in the task.

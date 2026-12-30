@@ -12,9 +12,9 @@ from pathlib import Path
 WINDOWS = sys.platform == "win32"
 # How prompts and tool descriptions name this computer.
 NAME = "this Windows PC" if WINDOWS else "this Mac"
-# What a pi agent can do here. Only the macOS one can click and type, with steer.
+# What a pi agent can do here. Only the macOS one can click and type in apps, with steer.
 WORK = (
-    "work in code, files and terminals on this Windows PC"
+    "work in code, files, terminals and a web browser on this Windows PC"
     if WINDOWS
     else "work in code and operate apps on this Mac"
 )
