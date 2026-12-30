@@ -2,6 +2,7 @@ import argparse
 import asyncio
 import io
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -31,10 +32,15 @@ def select_window(target):
         return None
     if target == "calculator" and not host.WINDOWS:
         return calculator("window")
+    if target.isascii() and re.fullmatch(r"display[1-9]\d*", target):
+        return host.select_monitor(target)
     if target.isascii() and target.isdecimal() and int(target) > 0:
         return host.select_window(target)
     if host.WINDOWS:
-        raise ValueError("Choose display or a window ID from just agent windows.")
+        raise ValueError(
+            "Choose display, a monitor from just agent monitors, "
+            "or a window ID from just agent windows."
+        )
     raise ValueError("Choose display, calculator, or a window ID from the capture Mac.")
 
 
@@ -324,6 +330,7 @@ def options():
     parser = argparse.ArgumentParser()
     modes = parser.add_subparsers(dest="mode", required=True)
     modes.add_parser("windows")
+    modes.add_parser("monitors")
     modes.add_parser("demo").add_argument("expression", nargs="?", default="37+58")
     typed = modes.add_parser("watch")
     typed.add_argument("target")
@@ -364,6 +371,8 @@ if __name__ == "__main__":
             asyncio.run(reset(args.force))
         elif args.mode == "windows":
             print(host.windows())
+        elif args.mode == "monitors":
+            print(host.monitors())
         elif args.mode == "demo":
             asyncio.run(demo(Problem.parse(args.expression)))
         elif args.mode in ("watch", "live"):

@@ -58,6 +58,25 @@ def windows():
     return screen_windows.listing()
 
 
+def monitors():
+    if not WINDOWS:
+        raise RuntimeError("Only the main display can be shared on a Mac.")
+    import screen_windows
+
+    return screen_windows.monitor_listing()
+
+
+def select_monitor(name):
+    """The name of a monitor that is connected now, such as display2."""
+    if not WINDOWS:
+        raise ValueError("Only the main display can be shared on a Mac. Use display.")
+    import screen_windows
+
+    if name not in screen_windows.monitors():
+        raise ValueError(screen_windows.NO_MONITOR.format(name))
+    return name
+
+
 def select_window(window):
     """The id of a window that is on screen now."""
     if not WINDOWS:

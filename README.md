@@ -49,7 +49,7 @@ In macOS System Settings, Privacy & Security, grant the terminal app you use Scr
 **Prereqs:** [`uv`](https://docs.astral.sh/uv/), [`just`](https://just.systems), Git for Windows in `C:\Program Files\Git` (the recipes use its `sh`), PowerShell 7, and `herdr` and `pi` for agents. Create `.env` as above, then run `just install`, `herdr integration install pi` and `just check`. There are no Swift helpers to build and no permissions to grant, apart from microphone access for desktop apps.
 
 - **W1** `host.py` holds everything that differs between the systems. `screen_windows.py` captures the display or a window.
-- **W2** `display` is the primary monitor. A minimised window keeps its last frame.
+- **W2** `display` is the primary monitor. For another one, run `just agent monitors` and pass its name: `just agent live display2 20`. The names are Windows device names, which can differ from the numbers in Settings. A minimised window keeps its last frame.
 - **W3** herdr drops a reported agent once a Windows shell is back at its prompt. A terminal's name is therefore kept as its pane label, and a terminal counts as busy until its screen ends in a prompt character such as `>` or `❯`.
 - **W4** Agents work in code, files and terminals. `steer` is macOS only, so they cannot click or type in apps.
 - **W5** Not on Windows: the Calculator demo, and the dashboard's restart when its own code changes.
@@ -146,6 +146,7 @@ just agent explain calculator                    # explain one window once and d
 just agent demo '12*12'                          # scripted Calculator prediction test (paid)
 just agent talk 60                               # microphone and speaker for 60 seconds (paid)
 just agent windows                               # list this Mac's window ids, no call
+just agent monitors                              # list monitors to share, such as display2 (Windows), no call
 just agent review                                # read the latest local transcript offline
 just dash                                        # dashboard on the newest run, no call
 just arch                                        # open the architecture animation

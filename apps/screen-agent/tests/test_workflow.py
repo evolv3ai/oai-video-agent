@@ -72,7 +72,16 @@ class ProblemTests(unittest.TestCase):
         helper.assert_called_once_with("930")
 
     def test_bad_window_never_becomes_display(self):
-        for bad in ["0", "all", "1; ls", "", "-3"]:
+        for bad in [
+            "0",
+            "all",
+            "1; ls",
+            "",
+            "-3",
+            "display0",
+            "display 2",
+            "display99",
+        ]:
             with self.assertRaises(ValueError):
                 select_window(bad)
 

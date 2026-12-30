@@ -1,8 +1,8 @@
 """The Windows counterpart of screen.swift and of the window list in calculator.swift.
 
-    python screen_windows.py [window id]
+    python screen_windows.py [window id | display2]
 
-Streams the main display, or one window, as JPEG frames on stdout until stdout closes.
+Streams the main display, another monitor, or one window, as JPEG frames on stdout until stdout closes.
 The records are the ones screen.swift writes: a 4 byte big endian length, then that many
 bytes of JPEG. A length of 0 means the screen has not changed. Exit code 2 means trying
 again will not help. Any other exit can be retried.
@@ -20,6 +20,7 @@ from PIL import Image, ImageGrab
 INTERVAL = 0.25  # the highest --fps
 FINAL = 2
 GONE = "Window is unavailable. List windows again on the capture PC."
+NO_MONITOR = "{} is not connected. List monitors with just agent monitors."
 LOCKED = "Unlock the Windows desktop before starting."
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -30,6 +31,23 @@ wtsapi32 = ctypes.WinDLL("wtsapi32")
 
 # Handles are pointers. Without these, ctypes passes and returns them as 32 bit integers.
 ENUM = ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+MONITOR_ENUM = ctypes.WINFUNCTYPE(
+    w.BOOL, w.HMONITOR, w.HDC, ctypes.POINTER(w.RECT), w.LPARAM
+)
+
+
+class MonitorInfo(ctypes.Structure):
+    """MONITORINFOEXW"""
+
+    _fields_ = [
+        ("size", w.DWORD),
+        ("area", w.RECT),
+        ("work_area", w.RECT),
+        ("flags", w.DWORD),
+        ("device", w.WCHAR * 32),
+    ]
+
+
 for function, result, arguments in (
     (user32.EnumWindows, w.BOOL, (ENUM, w.LPARAM)),
     (user32.IsWindow, w.BOOL, (w.HWND,)),
@@ -39,12 +57,23 @@ for function, result, arguments in (
     (user32.GetWindowLongW, w.LONG, (w.HWND, ctypes.c_int)),
     (user32.GetWindowRect, w.BOOL, (w.HWND, ctypes.POINTER(w.RECT))),
     (user32.GetWindowThreadProcessId, w.DWORD, (w.HWND, ctypes.POINTER(w.DWORD))),
+    (
+        user32.EnumDisplayMonitors,
+        w.BOOL,
+        (w.HDC, ctypes.POINTER(w.RECT), MONITOR_ENUM, w.LPARAM),
+    ),
+    (user32.GetMonitorInfoW, w.BOOL, (w.HMONITOR, ctypes.POINTER(MonitorInfo))),
     (user32.GetDC, w.HDC, (w.HWND,)),
     (user32.ReleaseDC, ctypes.c_int, (w.HWND, w.HDC)),
     (user32.PrintWindow, w.BOOL, (w.HWND, w.HDC, w.UINT)),
     (gdi32.CreateCompatibleDC, w.HDC, (w.HDC,)),
     (gdi32.CreateCompatibleBitmap, w.HBITMAP, (w.HDC, ctypes.c_int, ctypes.c_int)),
     (gdi32.SelectObject, w.HGDIOBJ, (w.HDC, w.HGDIOBJ)),
+    (
+        gdi32.BitBlt,
+        w.BOOL,
+        (w.HDC, *[ctypes.c_int] * 4, w.HDC, ctypes.c_int, ctypes.c_int, w.DWORD),
+    ),
     (gdi32.DeleteObject, w.BOOL, (w.HGDIOBJ,)),
     (gdi32.DeleteDC, w.BOOL, (w.HDC,)),
     (
@@ -157,21 +186,14 @@ def listing():
     return "\n".join(lines)
 
 
-def shoot(window):
-    """One window, also when others cover it.
-
-    PW_RENDERFULLCONTENT is what makes this work for windows drawn by the GPU, such as
-    browsers and Windows Terminal. Copying their device context gives a black image.
-    """
-    _, _, width, height = bounds(window)
-    if min(width, height) < 2:
-        return None
+def paint(width, height, draw):
+    """An image of what draw(screen, memory) puts in a bitmap, or None if it fails."""
     screen = user32.GetDC(None)
     memory = gdi32.CreateCompatibleDC(screen)
     bitmap = gdi32.CreateCompatibleBitmap(screen, width, height)
     before = gdi32.SelectObject(memory, bitmap)
     try:
-        if not user32.PrintWindow(window, memory, 2):
+        if not draw(screen, memory):
             return None
         gdi32.SelectObject(memory, before)  # GetDIBits needs the bitmap deselected
         # BITMAPINFOHEADER for 32 bit rows from top to bottom.
@@ -199,15 +221,91 @@ def shoot(window):
         user32.ReleaseDC(None, screen)
 
 
-def frame(window=None):
-    """The current picture, or None when there is none to take right now, as while a
+def shoot(window):
+    """One window, also when others cover it.
+
+    PW_RENDERFULLCONTENT is what makes this work for windows drawn by the GPU, such as
+    browsers and Windows Terminal. Copying their device context gives a black image.
+    """
+    _, _, width, height = bounds(window)
+    if min(width, height) < 2:
+        return None
+    return paint(width, height, lambda _, to: user32.PrintWindow(window, to, 2))
+
+
+def monitors():
+    """Every monitor by name, as (x, y, width, height). display2 is \\\\.\\DISPLAY2."""
+    found = {}
+
+    @MONITOR_ENUM
+    def visit(monitor, *_):
+        info = MonitorInfo(size=ctypes.sizeof(MonitorInfo))
+        if user32.GetMonitorInfoW(monitor, ctypes.byref(info)):
+            r = info.area
+            name = info.device.rpartition("\\")[2].lower()
+            found[name] = r.left, r.top, r.right - r.left, r.bottom - r.top
+        return True
+
+    user32.EnumDisplayMonitors(None, None, visit, 0)
+    return dict(sorted(found.items(), key=lambda item: (len(item[0]), item[0])))
+
+
+def monitor_listing():
+    """One line for each monitor, with where it is from the primary one."""
+    found = monitors()
+    # The primary monitor is always the one at (0, 0).
+    wide, high = next(m[2:] for m in found.values() if m[:2] == (0, 0))
+    lines = []
+    for name, (x, y, width, height) in found.items():
+        place = (
+            "primary"
+            if (x, y) == (0, 0)
+            else "right of primary"
+            if x >= wide
+            else "left of primary"
+            if x + width <= 0
+            else "below primary"
+            if y >= high
+            else "above primary"
+        )
+        lines.append(f"{name}  {width}x{height}  at ({x}, {y})  {place}")
+    return "\n".join(lines)
+
+
+def shoot_monitor(name):
+    """One monitor, without reading the others."""
+    if not (place := monitors().get(name)):
+        return None
+    x, y, width, height = place
+    return paint(
+        width,
+        height,
+        lambda screen, to: gdi32.BitBlt(
+            to,
+            0,
+            0,
+            width,
+            height,
+            screen,
+            x,
+            y,
+            0x00CC0020,  # SRCCOPY
+        ),
+    )
+
+
+def frame(source=None):
+    """The current picture of the primary monitor, a monitor by name or a window by id, or
+    None when there is none to take right now, as while a
     window is minimised or a UAC prompt covers the desktop."""
-    if window is None:
+    if source is None:
         try:
             return ImageGrab.grab().convert("RGB")
         except OSError:
             return None
-    return None if user32.IsIconic(window) else shoot(window)
+    if isinstance(source, str):
+        return shoot_monitor(source)
+    return None if user32.IsIconic(source) else shoot(source)
 
 
 def stop(message, code):
@@ -215,15 +313,18 @@ def stop(message, code):
     raise SystemExit(code)
 
 
-def stream(window=None):
+def stream(source=None):
     last = None
     while True:
         started = time.perf_counter()
         if locked():
             stop(LOCKED if last is None else "The screen is locked.", FINAL)
-        if window is not None and not user32.IsWindow(window):
+        if isinstance(source, int) and not user32.IsWindow(source):
             stop(GONE, FINAL)
-        image = frame(window)
+        # A monitor can come back, for example after it slept, so this can be retried.
+        if isinstance(source, str) and source not in monitors():
+            stop(NO_MONITOR.format(source), 1)
+        image = frame(source)
         data = b""
         if image is not None and (pixels := (image.size, image.tobytes())) != last:
             last = pixels
@@ -239,4 +340,5 @@ def stream(window=None):
 
 
 if __name__ == "__main__":
-    stream(int(sys.argv[1]) if len(sys.argv) > 1 else None)
+    chosen = sys.argv[1] if len(sys.argv) > 1 else None
+    stream(int(chosen) if chosen and chosen.isdecimal() else chosen)

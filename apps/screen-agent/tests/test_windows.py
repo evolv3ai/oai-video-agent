@@ -13,7 +13,11 @@ from pathlib import Path
 from PIL import Image
 
 import host
+from agent import select_window
 from media import RATE, Feed, decode
+
+if host.WINDOWS:
+    import screen_windows
 
 APP = Path(__file__).resolve().parents[1]
 
@@ -38,6 +42,26 @@ class WindowsTests(unittest.TestCase):
         with Image.open(io.BytesIO(feed.grab())) as image:
             self.assertEqual(image.format, "JPEG")
             self.assertGreater(min(image.size), 400)
+
+    def test_each_monitor_streams_at_its_own_size(self):
+        monitors = screen_windows.monitors()
+        self.assertEqual(len(host.monitors().splitlines()), len(monitors))
+        self.assertIn((0, 0), [place[:2] for place in monitors.values()])
+        for name, (_, _, width, height) in monitors.items():
+            with self.subTest(name):
+                feed = Feed(select_window(name))
+                self.addCleanup(feed.close)
+                with Image.open(io.BytesIO(feed.grab())) as image:
+                    self.assertEqual(image.size, (width, height))
+
+    def test_a_monitor_that_is_gone_ends_the_stream_with_its_reason(self):
+        with self.assertRaisesRegex(ValueError, "display99 is not connected"):
+            select_window("display99")
+        feed = Feed("display99")
+        feed.LOST = 2
+        self.addCleanup(feed.close)
+        with self.assertRaisesRegex(RuntimeError, "display99 is not connected"):
+            feed.grab()
 
     def test_a_window_that_is_gone_ends_the_stream_with_its_reason(self):
         feed = Feed("1")
