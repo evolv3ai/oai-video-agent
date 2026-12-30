@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, patch
 from PIL import Image
 
 import host
-from agent import unchanged
+from agent import unchanged, until_quit
 from media import BLOCK, Voice
 from problem import Problem
 
@@ -80,6 +80,46 @@ class AudioTests(unittest.IsolatedAsyncioTestCase):
         for _ in range(4):
             await voice.recv()
         self.assertLess(time.monotonic() - start, 0.04)
+
+
+class QuitTests(unittest.IsolatedAsyncioTestCase):
+    async def answers(self, typed, keyboard, stuck=False, end=False):
+        reader, answered = asyncio.StreamReader(), []
+
+        async def answer(text):
+            await (asyncio.Event().wait() if stuck else asyncio.sleep(0.01))
+            answered.append(text)
+
+        reader.feed_data(typed)
+        if end:
+            reader.feed_eof()
+        async with asyncio.timeout(2):
+            await until_quit(reader, answer, keyboard)
+        return answered
+
+    async def test_quit_works_while_an_answer_never_comes(self):
+        self.assertEqual(await self.answers(b"hello\n/quit\n", True, stuck=True), [])
+
+    async def test_piped_questions_are_answered_before_quit(self):
+        self.assertEqual(
+            await self.answers(b"one\ntwo\n/quit\nthree\n", False), ["one", "two"]
+        )
+
+    async def test_the_end_of_input_lets_questions_finish(self):
+        for keyboard in (True, False):
+            self.assertEqual(
+                await self.answers(b"one\ntwo\n", keyboard, end=True), ["one", "two"]
+            )
+
+    async def test_a_failed_answer_ends_the_session(self):
+        async def answer(_):
+            raise RuntimeError("No spoken response")
+
+        reader = asyncio.StreamReader()
+        reader.feed_data(b"hello\n")
+        with self.assertRaisesRegex(RuntimeError, "No spoken response"):
+            async with asyncio.timeout(2):
+                await until_quit(reader, answer, True)
 
 
 class ModeTests(unittest.IsolatedAsyncioTestCase):

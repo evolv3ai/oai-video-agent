@@ -4,6 +4,7 @@ import io
 import os
 import shutil
 import subprocess
+import sys
 import time
 from contextlib import ExitStack, closing
 from pathlib import Path
@@ -122,6 +123,39 @@ def session_minutes(value):
     return minutes
 
 
+async def until_quit(reader, answer, keyboard):
+    """Answer lines in order until /quit. A person at the keyboard who types it is done at
+    once, also during an answer that never comes. In piped input the lines before it are
+    answered first."""
+    lines = asyncio.Queue()
+
+    async def read():
+        text = ""
+        while line := await reader.readline():
+            text = line.decode().strip()
+            if text == "/quit":
+                break
+            lines.put_nowait(text)
+        lines.put_nowait(None)
+        return text == "/quit" and keyboard
+
+    async def work():
+        while (text := await lines.get()) is not None:
+            await answer(text)
+
+    reading, working = asyncio.create_task(read()), asyncio.create_task(work())
+    try:
+        done, _ = await asyncio.wait(
+            {reading, working}, return_when=asyncio.FIRST_COMPLETED
+        )
+        if working in done or not reading.result():
+            await working
+    finally:
+        reading.cancel()
+        working.cancel()
+        await asyncio.gather(reading, working, return_exceptions=True)
+
+
 async def watch(target, voice=False, minutes=5, mode="herdr", standby=0, fps=FPS):
     window = select_window(target)
     # Check the agent mode before the paid session starts.
@@ -155,34 +189,35 @@ async def watch(target, voice=False, minutes=5, mode="herdr", standby=0, fps=FPS
             "setup",
         )
         turn = 0
-        while line := await reader.readline():
-            text = line.decode().strip()
-            if text == "/quit":
-                break
+
+        async def answer(text):
+            nonlocal turn
             if not text:
-                continue
+                return
             if text == "/status":
                 show(
                     f"Sharing {target} | {session.screen.count} frames | {session.folder}"
                 )
-                continue
+                return
             if text == "/agents":
                 listed = await session.agents.call("list_agents", {})
                 for agent in listed["agents"] or ["No agents."]:
                     show(agent)
-                continue
+                return
             if text.startswith("/") and text not in PROMPTS:
                 show("/explain  /changes  /next  /status  /agents  /help  /quit")
-                continue
+                return
             text = PROMPTS.get(text, text)
             if len(text) > 500:
                 show("Keep each question under 501 characters.")
-                continue
+                return
             turn += 1
             audio = session.folder / f"question-{turn}{host.SPEECH}"
             await asyncio.to_thread(host.say, text, audio)
             await session.ask(f"question-{turn}", audio)
             show("Next question or /quit")
+
+        await until_quit(reader, answer, sys.stdin.isatty())
 
     try:
         feed = Feed(window)
