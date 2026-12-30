@@ -176,6 +176,7 @@ def kill(process):
         # pi is a .cmd file, so the process we know is cmd.exe and node runs below it.
         subprocess.run(
             ["taskkill", "/T", "/F", "/PID", str(process.pid)],
+            stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             check=False,

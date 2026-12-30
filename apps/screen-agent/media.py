@@ -119,6 +119,9 @@ class Feed:
         try:
             self.helper = subprocess.Popen(
                 self.command,
+                # On Windows a Python helper that inherits stdin hangs at startup while
+                # this app waits there for a typed line.
+                stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 **host.APART,

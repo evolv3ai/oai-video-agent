@@ -78,6 +78,25 @@ asyncio.run(main())
         with self.python(code) as process:
             self.assertEqual(process.wait(20), 0)
 
+    def test_the_screen_streams_while_a_typed_line_is_awaited(self):
+        app = self.python("""
+import asyncio, host, media
+
+async def main():
+    await host.typed()
+    await asyncio.sleep(0.5)  # the reader is now waiting for a line
+    media.Feed.LOST = 4
+    feed = media.Feed()
+    try:
+        print(len(await asyncio.to_thread(feed.grab)) > 0)
+    finally:
+        feed.close()
+
+asyncio.run(main())
+""")
+        self.addCleanup(app.communicate)
+        self.assertEqual(app.stdout.readline().strip(), "True")
+
     def test_kill_ends_the_processes_a_process_started(self):
         child = "import time; print(1, flush=True); time.sleep(60)"
         code = (
